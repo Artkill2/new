@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<title>Кликер с прокачками</title>
+<style>
+
+ body {
+  font-family: Arial, sans-serif;
+  text-align: center;
+  margin-top: 50px;
+  /* Добавляем градиент */
+  background: linear-gradient(to right, #ffffff, #adecff);
+}
+  #clickButton {
+    font-size: 24px;
+    padding: 20px 40px;
+    cursor: pointer;
+  }
+  .stats {
+    margin-top: 20px;
+    font-size: 20px;
+  }
+  button {
+    margin: 10px;
+    padding: 10px 20px;
+    font-size: 16px;
+  }
+  #specialButtonsContainer {
+    margin-top: 20px;
+  }
+  /* Стиль для модального окна */
+  #modalOverlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: rgba(0,0,0,0.5);
+    display: none;
+    justify-content: center;
+    align-items: center;
+    z-index: 1000;
+  }
+
+  #modal {
+    background: #fff;
+    padding: 20px;
+    border-radius: 8px;
+    min-width: 300px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+  }
+
+  #modal input {
+    width: 100%;
+    padding: 8px;
+    margin-top: 10px;
+    font-size: 16px;
+  }
+
+  #modal button {
+    margin-top: 15px;
+
+</style>
+</head>
+<body>
+
+<h1>Кликер с прокачками</h1>
+<button id="clickButton">Кликни меня!</button>
+
+<div class="stats">
+  <p>Количество кликов: <span id="clickCount">0</span></p>
+  <p>Клики в секунду: <span id="cps">0</span></p>
+  <p>Сила клика: <span id="clickPower">1</span></p>
+</div>
+
+<div id="specialButtonsContainer"></div>
+
+<!-- Модальное окно для отправки денег -->
+<div id="modalOverlay">
+  <div id="modal">
+    <h3>Отправить деньги гусю</h3>
+    <label for="moneyInput">Количество кликов:</label>
+    <input type="number" id="moneyInput" min="1" />
+    <div style="margin-top:10px;">
+      <button id="sendMoneyBtn">Отправить</button>
+      <button id="cancelBtn">Отмена</button>
+    </div>
+    <p id="errorMsg" style="color:red; margin-top:10px; display:none;">Недостаточно средств</p>
+  </div>
+</div>
+
+<script>
+  let clickCount = 0;
+  let clickPower = 1;
+  let cps = 0;
+
+  const clickButton = document.getElementById('clickButton');
+  const clickCountDisplay = document.getElementById('clickCount');
+  const cpsDisplay = document.getElementById('cps');
+  const clickPowerDisplay = document.getElementById('clickPower');
+
+  const specialContainer = document.getElementById('specialButtonsContainer');
+
+  // Пороговые значения для появления новых кнопок
+  const milestones = [
+    { clicks: 50, action: 'upgradeCPS' },
+    { clicks: 150, action: 'upgradePower' },
+    { clicks: 300, action: 'specialBonus' }
+  ];
+
+  // Объекты для хранения состояния
+  let cpsLevel = 0;
+  let powerLevel = 0;
+  let cpsCost = 50;
+  let powerCost = 50;
+
+  // Текущая стоимость силы клика
+  let currentClickPowerCost = 10;
+
+  // Создаём все кнопки сразу, они будут заблокированы
+  const buttons = {};
+
+  // Создаём кнопки заранее
+  milestones.forEach((m) => {
+    const btn = document.createElement('button');
+    if (m.action === 'upgradeCPS') {
+      btn.textContent = `Прокачать клики в секунду (стоимость: ${cpsCost})`;
+      btn.disabled = true;
+      btn.onclick = () => {
+        if (clickCount >= cpsCost) {
+          clickCount -= cpsCost;
+          cps++;
+          cpsCost = Math.round(cpsCost * 1.5);
+          updateDisplay();
+        }
+      };
+    } else if (m.action === 'upgradePower') {
+      btn.textContent = `Прокачать силу клика (стоимость: ${currentClickPowerCost})`;
+      btn.disabled = true;
+      btn.onclick = () => {
+        if (clickCount >= currentClickPowerCost) {
+          clickCount -= currentClickPowerCost;
+          clickPower++;
+          currentClickPowerCost = Math.round(currentClickPowerCost * 1.5);
+          updateDisplay();
+        }
+      };
+    } else if (m.action === 'specialBonus') {
+      btn.textContent = `Получить бонус +10 кликов!`;
+      btn.disabled = true;
+      btn.onclick = () => {
+        clickCount += 10;
+        updateDisplay();
+      };
+    }
+    specialContainer.appendChild(btn);
+    buttons[m.action] = btn;
+  });
+
+  // Новая кнопка "Отправить деньги гусю", создадим, но она изначально скрыта
+  const sendMoneyBtn = document.createElement('button');
+  sendMoneyBtn.textContent = "Отправить деньги гусю";
+  sendMoneyBtn.style.display = "none"; // скрыта изначально
+  specialContainer.appendChild(sendMoneyBtn);
+
+  // Модальное окно элементы
+  const modalOverlay = document.getElementById('modalOverlay');
+  const moneyInput = document.getElementById('moneyInput');
+  const sendMoneyModalBtn = document.getElementById('sendMoneyBtn');
+  const cancelBtn = document.getElementById('cancelBtn');
+  const errorMsg = document.getElementById('errorMsg');
+
+  // Функция для открытия модалки
+  function openModal() {
+    moneyInput.value = '';
+    errorMsg.style.display = 'none';
+    modalOverlay.style.display = 'flex';
+    moneyInput.focus();
+  }
+
+  // Функция для закрытия модалки
+  function closeModal() {
+    modalOverlay.style.display = 'none';
+  }
+
+  // Обработчик для кнопки "Отправить деньги гусю"
+  sendMoneyBtn.addEventListener('click', () => {
+    openModal();
+  });
+
+  // Обработчик для кнопки "Отмена"
+  cancelBtn.addEventListener('click', () => {
+    closeModal();
+  });
+
+  // Обработчик для кнопки "Отправить" в модалке
+  sendMoneyModalBtn.addEventListener('click', () => {
+    const amount = parseInt(moneyInput.value);
+    if (isNaN(amount) || amount <= 0) {
+      errorMsg.textContent = 'Введите положительное число';
+      errorMsg.style.display = 'block';
+      return;
+    }
+    if (clickCount >= amount) {
+      clickCount -= amount;
+      updateDisplay();
+      closeModal();
+    } else {
+      errorMsg.textContent = 'Недостаточно средств';
+      errorMsg.style.display = 'block';
+    }
+  });
+
+  // Проверка порогов и создание кнопок при необходимости
+  function checkMilestones() {
+    milestones.forEach((m) => {
+      if (clickCount >= m.clicks && !buttons[m.action]) {
+        createButton(m);
+      }
+    });
+    // Проверка для появления кнопки отправки денег
+    if (clickCount >= 1000 && sendMoneyBtn.style.display === 'none') {
+      sendMoneyBtn.style.display = 'inline-block';
+    }
+  }
+
+  // Создаёт кнопку при достижении порога
+  function createButton(milestone) {
+    if (buttons[milestone.action]) return;
+    const btn = document.createElement('button');
+
+    if (milestone.action === 'upgradeCPS') {
+      btn.textContent = `Прокачать клики в секунду (стоимость: ${cpsCost})`;
+      btn.onclick = () => {
+        if (clickCount >= cpsCost) {
+          clickCount -= cpsCost;
+          cps++;
+          cpsCost = Math.round(cpsCost * 1.5);
+          updateDisplay();
+        }
+      };
+    } else if (milestone.action === 'upgradePower') {
+      btn.textContent = `Прокачать силу клика (стоимость: ${currentClickPowerCost})`;
+      btn.onclick = () => {
+        if (clickCount >= currentClickPowerCost) {
+          clickCount -= currentClickPowerCost;
+          clickPower++;
+          currentClickPowerCost = Math.round(currentClickPowerCost * 1.5);
+          updateDisplay();
+        }
+      };
+    } else if (milestone.action === 'specialBonus') {
+      btn.textContent = `Получить бонус +10 кликов!`;
+      btn.onclick = () => {
+        clickCount += 10;
+        updateDisplay();
+      };
+    }
+
+    specialContainer.appendChild(btn);
+    buttons[milestone.action] = btn;
+  }
+
+  // Обновление отображения и текста кнопок с ценами
+  function updateDisplay() {
+    clickCountDisplay.textContent = clickCount;
+    cpsDisplay.textContent = cps;
+    clickPowerDisplay.textContent = clickPower;
+
+    // Обновляем текст кнопок по улучшению силы клика
+    if (buttons['upgradePower']) {
+      buttons['upgradePower'].textContent = `Прокачать силу клика (стоимость: ${currentClickPowerCost})`;
+    }
+
+    // Обновляем текст кнопок по прокачке CPS
+    if (buttons['upgradeCPS']) {
+      buttons['upgradeCPS'].textContent = `Прокачать клики в секунду (стоимость: ${cpsCost})`;
+    }
+
+    // Активируем кнопки, если достигнут порог
+    Object.keys(buttons).forEach(action => {
+      if (action !== 'specialBonus' && clickCount >= getMilestoneClicks(action)) {
+        buttons[action].disabled = false;
+      }
+    });
+
+    // Кнопка "Отправить деньги гусю" остаётся видимой после 1000 кликов
+    if (clickCount >= 1000) {
+      sendMoneyBtn.style.display = 'inline-block';
+    }
+  }
+
+  // Получает порог кликов по действию
+  function getMilestoneClicks(action) {
+    const m = milestones.find(m => m.action === action);
+    return m ? m.clicks : Infinity;
+  }
+
+  // Обработка клика по основной кнопке
+  clickButton.addEventListener('click', () => {
+    clickCount += clickPower;
+    updateDisplay();
+  });
+
+  // Генерация кликов в секунду
+  setInterval(() => {
+    clickCount += cps;
+    updateDisplay();
+  }, 1000);
+
+  // Изначально вызываем обновление
+  updateDisplay();
+</script>
+</body>
+</html>
